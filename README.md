@@ -26,4 +26,4 @@ Open **NOVA TV** from the TV's app list. To use it as the Home screen, choose it
 
 ## Device compatibility
 
-The project targets Android 8.0+ (API 26+) and declares TV/remote support. The Haier SWTV 24AE is not yet device-certified or tested here. Compatibility depends on the TV's firmware allowing third-party launchers and exposing the standard Android settings activities. This project does not include Haier firmware, a device tree, a vendor kernel, or a flashable system image.
+The project targets Android 5.0+ (API 21+) and declares TV/remote support, covering a broad range of Android TV and Google TV devices. It cannot run on non-Android platforms such as Roku, Fire TV, webOS, or Tizen. No third-party launcher can guarantee identical behavior on every Android TV: manufacturers can block default-launcher changes or omit standard settings screens. The Haier SWTV 24AE is not yet device-certified or tested here. This project does not include Haier firmware, a device tree, a vendor kernel, or a flashable system image.

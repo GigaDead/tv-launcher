@@ -3,6 +3,7 @@ package dev.nova.tv
 import android.app.Activity
 import android.app.LauncherApps
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherActivityInfo
 import android.graphics.Color
@@ -22,21 +23,24 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 class MainActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val launcherApps: LauncherApps
+        get() = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
     private lateinit var clock: TextView
     private lateinit var appGrid: LinearLayout
 
     private val clockTick = object : Runnable {
         override fun run() {
             if (::clock.isInitialized) {
-                clock.text = LocalDateTime.now().format(
-                    DateTimeFormatter.ofPattern("EEE, MMM d  ·  h:mm a", Locale.getDefault())
-                )
+                clock.text = SimpleDateFormat(
+                    "EEE, MMM d  ·  h:mm a",
+                    Locale.getDefault()
+                ).format(Date())
             }
             mainHandler.postDelayed(this, 30_000)
         }
@@ -292,7 +296,7 @@ class MainActivity : Activity() {
             }
             setOnClickListener {
                 try {
-                    getSystemService(LauncherApps::class.java).startMainActivity(
+                    launcherApps.startMainActivity(
                         info.componentName,
                         info.user,
                         null,
@@ -319,7 +323,7 @@ class MainActivity : Activity() {
     private fun refreshApps() {
         if (!::appGrid.isInitialized) return
         appGrid.removeAllViews()
-        val installedApps = getSystemService(LauncherApps::class.java)
+        val installedApps = launcherApps
             .getActivityList(null, Process.myUserHandle())
             .filterNot { it.applicationInfo.packageName == packageName }
             .distinctBy { it.applicationInfo.packageName }
