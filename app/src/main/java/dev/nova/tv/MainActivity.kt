@@ -1,7 +1,7 @@
 package dev.nova.tv
 
 import android.app.Activity
-import android.app.LauncherApps
+import android.content.pm.LauncherApps
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
