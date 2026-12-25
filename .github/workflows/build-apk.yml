@@ -2,7 +2,7 @@ name: Build NOVA TV APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, cleanframe-inspired-v2]
   workflow_dispatch:
 
 permissions:
