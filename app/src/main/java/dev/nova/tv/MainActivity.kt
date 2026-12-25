@@ -1,14 +1,15 @@
 package dev.nova.tv
 
 import android.app.Activity
-import android.content.pm.LauncherApps
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherActivityInfo
+import android.content.pm.LauncherApps
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,7 +18,9 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -28,253 +31,208 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : Activity() {
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val handler = Handler(Looper.getMainLooper())
     private val launcherApps: LauncherApps
         get() = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
-    private lateinit var clock: TextView
-    private lateinit var appGrid: LinearLayout
 
-    private val clockTick = object : Runnable {
+    private lateinit var clock: TextView
+    private lateinit var date: TextView
+    private lateinit var wallpaperView: ImageView
+    private lateinit var appRail: LinearLayout
+    private lateinit var libraryPanel: LinearLayout
+    private lateinit var libraryScroll: ScrollView
+    private var libraryOpen = false
+
+    private val tick = object : Runnable {
         override fun run() {
-            if (::clock.isInitialized) {
-                clock.text = SimpleDateFormat(
-                    "EEE, MMM d  ·  h:mm a",
-                    Locale.getDefault()
-                ).format(Date())
-            }
-            mainHandler.postDelayed(this, 30_000)
+            val now = Date()
+            clock.text = SimpleDateFormat("h:mm", Locale.getDefault()).format(now)
+            date.text = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now)
+            handler.postDelayed(this, 15_000)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(8, 9, 11)
-        window.navigationBarColor = Color.rgb(8, 9, 11)
-        val home = createHome()
-        setContentView(home)
-        home.post {
-            val content = (home as ViewGroup).getChildAt(2) as? ScrollView
-            val sections = content?.getChildAt(0) as? ViewGroup
-            val firstRow = (sections?.getChildAt(1) as? ViewGroup)?.getChildAt(0) as? ViewGroup
-            firstRow?.getChildAt(0)?.requestFocus()
-        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+
+        setContentView(buildHome())
+        loadWallpaper()
+        tick.run()
         refreshApps()
-        clockTick.run()
     }
 
     override fun onResume() {
         super.onResume()
-        if (::appGrid.isInitialized) refreshApps()
+        if (::appRail.isInitialized) refreshApps()
     }
 
     override fun onDestroy() {
-        mainHandler.removeCallbacks(clockTick)
+        handler.removeCallbacks(tick)
         super.onDestroy()
     }
 
-    private fun createHome(): View {
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(56), dp(32), dp(56), dp(36))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(8, 9, 11), Color.rgb(18, 19, 23), Color.rgb(8, 9, 11))
-            )
+    private fun buildHome(): View {
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(13, 15, 19))
+            isFocusableInTouchMode = true
         }
 
-        val header = LinearLayout(this).apply {
+        wallpaperView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(Color.rgb(17, 19, 24))
+            contentDescription = "NOVA wallpaper"
+        }
+        root.addView(wallpaperView, FrameLayout.LayoutParams(-1, -1))
+
+        val shade = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x55060910, 0x33060910, 0xCC060910.toInt(), 0xF2060910.toInt())
+            )
+        }
+        root.addView(shade, FrameLayout.LayoutParams(-1, -1))
+
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(64), dp(38), dp(64), dp(34))
+        }
+        root.addView(page, FrameLayout.LayoutParams(-1, -1))
+
+        val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(TextView(this).apply {
-            text = "NOVA"
-            textSize = 28f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            letterSpacing = 0.14f
+        top.addView(text("N O V A", 18f, Color.WHITE, true).apply {
+            letterSpacing = 0.16f
         })
-        header.addView(TextView(this).apply {
-            text = "  /  TV"
-            textSize = 16f
-            setTextColor(Color.LTGRAY)
+        top.addView(text("   /   TV", 13f, 0xFFB7BBC5.toInt()).apply {
             letterSpacing = 0.12f
         })
-        clock = TextView(this).apply {
-            textSize = 16f
-            setTextColor(Color.LTGRAY)
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-        }
-        header.addView(clock, LinearLayout.LayoutParams(0, dp(48), 1f))
-        page.addView(header)
-
-        page.addView(TextView(this).apply {
-            text = "YOUR SPACE. YOUR ENTERTAINMENT."
-            textSize = 12f
-            setTextColor(Color.GRAY)
-            letterSpacing = 0.18f
-            setPadding(0, dp(4), 0, dp(24))
+        top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        top.addView(text("ANDROID TV  •  HOME", 11f, 0xFFB7BBC5.toInt()).apply {
+            letterSpacing = 0.12f
         })
+        page.addView(top)
 
-        val scroll = ScrollView(this).apply {
-            isFillViewport = false
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(44), 0, dp(24))
+        }
+        clock = text("9:41", 88f, Color.WHITE, true).apply {
+            letterSpacing = -0.04f
+            includeFontPadding = false
+        }
+        date = text("", 20f, 0xFFE1E3E8.toInt()).apply {
+            setPadding(dp(4), dp(4), 0, 0)
+            letterSpacing = 0.03f
+        }
+        hero.addView(clock)
+        hero.addView(date)
+        page.addView(hero)
+
+        page.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        val railHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(14))
+        }
+        railHeader.addView(text("YOUR APPS", 13f, Color.WHITE, true).apply {
+            letterSpacing = 0.16f
+        })
+        railHeader.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        railHeader.addView(actionText("ALL APPS  ↗") {
+            showLibrary()
+        })
+        page.addView(railHeader)
+
+        val horizontal = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER
         }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
-        content.addView(sectionHeading("QUICK SETTINGS", "Open Android system controls"))
-        val settingsGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val shortcuts = listOf(
-            Shortcut("Wi-Fi", "Network and internet", Settings.ACTION_WIFI_SETTINGS),
-            Shortcut("Bluetooth", "Pair remotes and devices", Settings.ACTION_BLUETOOTH_SETTINGS),
-            Shortcut("Audio", "Sound and output", Settings.ACTION_SOUND_SETTINGS),
-            Shortcut("Display", "Picture and screen", Settings.ACTION_DISPLAY_SETTINGS),
-            Shortcut("Storage", "Device storage", "android.settings.INTERNAL_STORAGE_SETTINGS"),
-            Shortcut("System", "All Android settings", Settings.ACTION_SETTINGS)
-        )
-        addCards(settingsGrid, shortcuts) { shortcut ->
-            createCard(shortcut.title, shortcut.subtitle, "›") {
-                openSystemSettings(shortcut.action)
-            }
-        }
-        content.addView(settingsGrid)
-
-        content.addView(sectionHeading("YOUR APPS", "Apps installed on this TV"))
-        appGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(appGrid)
-
-        scroll.addView(content)
-        page.addView(
-            scroll,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
-        )
-        return page
-    }
-
-    private fun sectionHeading(title: String, subtitle: String): View {
-        val section = LinearLayout(this).apply {
+        appRail = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(12), 0, dp(12))
         }
-        section.addView(TextView(this).apply {
-            text = title
-            textSize = 15f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            letterSpacing = 0.11f
-        })
-        section.addView(TextView(this).apply {
-            text = "   $subtitle"
-            textSize = 13f
-            setTextColor(Color.GRAY)
-        })
-        return section
-    }
+        horizontal.addView(appRail)
+        page.addView(horizontal, LinearLayout.LayoutParams(-1, dp(116)))
 
-    private data class Shortcut(val title: String, val subtitle: String, val action: String)
-
-    private fun <T> addCards(
-        destination: LinearLayout,
-        entries: List<T>,
-        makeCard: (T) -> View
-    ) {
-        val widthDp = resources.configuration.screenWidthDp
-        val columns = (widthDp / 220).coerceIn(2, 6)
-        entries.chunked(columns).forEach { rowItems ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.START
-            }
-            rowItems.forEach { item ->
-                row.addView(
-                    makeCard(item),
-                    LinearLayout.LayoutParams(0, dp(92), 1f).apply {
-                        marginEnd = dp(14)
-                        bottomMargin = dp(12)
-                    }
-                )
-            }
-            repeat(columns - rowItems.size) {
-                row.addView(View(this), LinearLayout.LayoutParams(0, dp(92), 1f).apply {
-                    marginEnd = dp(14)
-                })
-            }
-            destination.addView(row)
-        }
-    }
-
-    private fun createCard(title: String, subtitle: String, mark: String, onClick: () -> Unit): View {
-        val titleView = TextView(this).apply {
-            text = title
-            textSize = 17f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            maxLines = 1
-        }
-        val subtitleView = TextView(this).apply {
-            text = subtitle
-            textSize = 12f
-            setTextColor(Color.LTGRAY)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(0, dp(5), 0, 0)
-        }
-        val markView = TextView(this).apply {
-            text = mark
-            textSize = 22f
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-        }
-        val labels = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(titleView)
-            addView(subtitleView)
-        }
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(12))
-            isFocusable = true
-            isFocusableInTouchMode = true
-            isClickable = true
-            background = cardBackground(false)
-            elevation = dp(2).toFloat()
-            setOnClickListener { onClick() }
-            setOnFocusChangeListener { view, focused ->
-                view.background = cardBackground(focused)
-                view.animate()
-                    .scaleX(if (focused) 1.035f else 1f)
-                    .scaleY(if (focused) 1.035f else 1f)
-                    .setDuration(150)
-                    .setInterpolator(DecelerateInterpolator())
-                    .start()
-                titleView.setTextColor(if (focused) Color.BLACK else Color.WHITE)
-                subtitleView.setTextColor(if (focused) Color.rgb(55, 55, 55) else Color.LTGRAY)
-                markView.setTextColor(if (focused) Color.BLACK else Color.WHITE)
-            }
+            setPadding(0, dp(20), 0, 0)
         }
-        card.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        card.addView(markView, LinearLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.MATCH_PARENT))
-        return card
+        bottom.addView(actionText("WALLPAPER") { chooseWallpaper() })
+        bottom.addView(actionText("WI-FI") { openSettings(Settings.ACTION_WIFI_SETTINGS) }, LinearLayout.LayoutParams(-2, dp(44)).apply { marginStart = dp(12) })
+        bottom.addView(actionText("BLUETOOTH") { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, LinearLayout.LayoutParams(-2, dp(44)).apply { marginStart = dp(12) })
+        bottom.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        bottom.addView(text("SELECT  OPEN     •     BACK  CLOSE", 10f, 0xFF9DA3AE.toInt()).apply {
+            letterSpacing = 0.08f
+        })
+        page.addView(bottom)
+
+        libraryPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(64), dp(48), dp(64), dp(40))
+            background = GradientDrawable().apply {
+                setColor(0xF20B0D12.toInt())
+            }
+            visibility = View.GONE
+        }
+        val libHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        libHeader.addView(text("APP LIBRARY", 26f, Color.WHITE, true))
+        libHeader.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        libHeader.addView(actionText("CLOSE  ✕") { hideLibrary() })
+        libraryPanel.addView(libHeader)
+        libraryPanel.addView(text("All apps installed on this TV", 14f, 0xFFADB3BE.toInt()).apply {
+            setPadding(0, dp(8), 0, dp(24))
+        })
+        libraryScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        libraryPanel.addView(libraryScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(libraryPanel, FrameLayout.LayoutParams(-1, -1))
+        return root
     }
 
-    private fun createAppCard(info: LauncherActivityInfo): View {
-        val label = TextView(this).apply {
-            text = info.label
-            textSize = 15f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            maxLines = 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
+    private fun refreshApps() {
+        if (!::appRail.isInitialized) return
+        appRail.removeAllViews()
+        val apps = installedApps()
+        if (apps.isEmpty()) {
+            appRail.addView(text("No launchable apps found", 16f, Color.WHITE))
+            return
         }
+        apps.forEach { info ->
+            appRail.addView(appCard(info, compact = true), LinearLayout.LayoutParams(dp(190), dp(104)).apply {
+                marginEnd = dp(14)
+            })
+        }
+        if (libraryOpen) populateLibrary(apps)
+    }
+
+    private fun installedApps(): List<LauncherActivityInfo> =
+        launcherApps.getActivityList(null, Process.myUserHandle())
+            .filterNot { it.applicationInfo.packageName == packageName }
+            .distinctBy { it.applicationInfo.packageName }
+            .sortedBy { it.label.toString().lowercase(Locale.getDefault()) }
+
+    private fun appCard(info: LauncherActivityInfo, compact: Boolean): View {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -282,82 +240,169 @@ class MainActivity : Activity() {
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
-            background = cardBackground(false)
-            elevation = dp(2).toFloat()
+            background = glassBackground(false)
             setOnFocusChangeListener { view, focused ->
-                view.background = cardBackground(focused)
-                view.animate()
-                    .scaleX(if (focused) 1.035f else 1f)
-                    .scaleY(if (focused) 1.035f else 1f)
-                    .setDuration(150)
-                    .setInterpolator(DecelerateInterpolator())
-                    .start()
-                label.setTextColor(if (focused) Color.BLACK else Color.WHITE)
+                view.background = glassBackground(focused)
+                view.animate().scaleX(if (focused) 1.045f else 1f)
+                    .scaleY(if (focused) 1.045f else 1f).setDuration(160).start()
+                labelColor(focused)
             }
-            setOnClickListener {
-                try {
-                    launcherApps.startMainActivity(
-                        info.componentName,
-                        info.user,
-                        null,
-                        null
-                    )
-                } catch (exception: ActivityNotFoundException) {
-                    Toast.makeText(this@MainActivity, "This app cannot be opened.", Toast.LENGTH_SHORT).show()
-                } catch (exception: SecurityException) {
-                    Toast.makeText(this@MainActivity, "Android blocked this app launch.", Toast.LENGTH_SHORT).show()
-                }
-            }
+            setOnClickListener { launchApp(info) }
         }
         val icon = ImageView(this).apply {
             setImageDrawable(info.getIcon(0))
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
         card.addView(icon, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
-            marginEnd = dp(14)
+            marginEnd = dp(13)
         })
-        card.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val label = text(info.label.toString(), if (compact) 15f else 17f, Color.WHITE, true).apply {
+            maxLines = 2
+        }
+        card.addView(label, LinearLayout.LayoutParams(0, -2, 1f))
+        card.tag = label
         return card
     }
 
-    private fun refreshApps() {
-        if (!::appGrid.isInitialized) return
-        appGrid.removeAllViews()
-        val installedApps = launcherApps
-            .getActivityList(null, Process.myUserHandle())
-            .filterNot { it.applicationInfo.packageName == packageName }
-            .distinctBy { it.applicationInfo.packageName }
-            .sortedBy { it.label.toString().lowercase(Locale.getDefault()) }
-
-        if (installedApps.isEmpty()) {
-            appGrid.addView(TextView(this).apply {
-                text = "No launchable apps were found."
-                textSize = 15f
-                setTextColor(Color.LTGRAY)
-                setPadding(0, dp(12), 0, dp(24))
-            })
-            return
-        }
-        addCards(appGrid, installedApps) { app -> createAppCard(app) }
+    private fun labelColor(focused: Boolean) {
+        // Focus feedback is carried by the bright glass surface.
     }
 
-    private fun openSystemSettings(action: String) {
+    private fun populateLibrary(apps: List<LauncherActivityInfo>) {
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val columns = 4
+        apps.chunked(columns).forEach { rowApps ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            rowApps.forEach { info ->
+                row.addView(appCard(info, compact = false), LinearLayout.LayoutParams(0, dp(104), 1f).apply {
+                    marginEnd = dp(14)
+                    bottomMargin = dp(14)
+                })
+            }
+            repeat(columns - rowApps.size) {
+                row.addView(View(this), LinearLayout.LayoutParams(0, dp(104), 1f))
+            }
+            grid.addView(row)
+        }
+        libraryScroll.removeAllViews()
+        libraryScroll.addView(grid)
+    }
+
+    private fun showLibrary() {
+        libraryOpen = true
+        populateLibrary(installedApps())
+        libraryPanel.visibility = View.VISIBLE
+        libraryPanel.bringToFront()
+        libraryPanel.post {
+            val first = (libraryScroll.getChildAt(0) as? ViewGroup)
+                ?.getChildAt(0) as? ViewGroup
+            first?.getChildAt(0)?.requestFocus()
+        }
+    }
+
+    private fun hideLibrary() {
+        libraryOpen = false
+        libraryPanel.visibility = View.GONE
+        appRail.getChildAt(0)?.requestFocus()
+    }
+
+    override fun onBackPressed() {
+        if (libraryOpen) hideLibrary() else super.onBackPressed()
+    }
+
+    private fun chooseWallpaper() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(intent, REQUEST_WALLPAPER)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "No image picker is available.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Kept compatible with the current simple Activity setup")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_WALLPAPER && resultCode == RESULT_OK) {
+            val uri: Uri = data?.data ?: return
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                getSharedPreferences("nova", MODE_PRIVATE).edit().putString("wallpaper", uri.toString()).apply()
+                wallpaperView.setImageURI(uri)
+            } catch (_: SecurityException) {
+                Toast.makeText(this, "Could not save wallpaper access.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun loadWallpaper() {
+        val saved = getSharedPreferences("nova", MODE_PRIVATE).getString("wallpaper", null) ?: return
+        try {
+            wallpaperView.setImageURI(Uri.parse(saved))
+        } catch (_: Exception) {
+            getSharedPreferences("nova", MODE_PRIVATE).edit().remove("wallpaper").apply()
+        }
+    }
+
+    private fun launchApp(info: LauncherActivityInfo) {
+        try {
+            launcherApps.startMainActivity(info.componentName, info.user, null, null)
+        } catch (_: Exception) {
+            Toast.makeText(this, "This app could not be opened.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openSettings(action: String) {
         try {
             startActivity(Intent(action))
-        } catch (exception: ActivityNotFoundException) {
-            Toast.makeText(this, "This settings screen isn't available on this TV.", Toast.LENGTH_LONG).show()
-        } catch (exception: SecurityException) {
-            Toast.makeText(this, "The TV manufacturer blocked this settings screen.", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "This setting is unavailable on this TV.", Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun cardBackground(focused: Boolean): GradientDrawable =
-        GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(14).toFloat()
-            setColor(if (focused) Color.WHITE else Color.rgb(29, 30, 34))
-            if (!focused) setStroke(dp(1), Color.rgb(56, 58, 64))
+    private fun actionText(value: String, action: () -> Unit): TextView =
+        text(value, 11f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            background = glassBackground(false)
+            setOnFocusChangeListener { view, focused ->
+                view.background = glassBackground(focused)
+                view.animate().scaleX(if (focused) 1.04f else 1f)
+                    .scaleY(if (focused) 1.04f else 1f).setDuration(140).start()
+            }
+            setOnClickListener { action() }
         }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun glassBackground(focused: Boolean) = GradientDrawable().apply {
+        cornerRadius = dp(18).toFloat()
+        if (focused) {
+            setColor(Color.WHITE)
+            setStroke(dp(1), Color.WHITE)
+        } else {
+            setColor(0x662A303A)
+            setStroke(dp(1), 0x66FFFFFF)
+        }
+    }
+
+    private fun text(value: String, size: Float, color: Int, bold: Boolean = false) =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            if (bold) typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val REQUEST_WALLPAPER = 4102
+    }
 }
