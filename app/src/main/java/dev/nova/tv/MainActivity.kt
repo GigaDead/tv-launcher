@@ -245,7 +245,9 @@ class MainActivity : Activity() {
                 view.background = glassBackground(focused)
                 view.animate().scaleX(if (focused) 1.045f else 1f)
                     .scaleY(if (focused) 1.045f else 1f).setDuration(160).start()
-                labelColor(focused)
+                (view as? ViewGroup)?.getChildAt(1)?.let { child ->
+                    (child as? TextView)?.setTextColor(if (focused) Color.BLACK else Color.WHITE)
+                }
             }
             setOnClickListener { launchApp(info) }
         }
@@ -260,12 +262,7 @@ class MainActivity : Activity() {
             maxLines = 2
         }
         card.addView(label, LinearLayout.LayoutParams(0, -2, 1f))
-        card.tag = label
         return card
-    }
-
-    private fun labelColor(focused: Boolean) {
-        // Focus feedback is carried by the bright glass surface.
     }
 
     private fun populateLibrary(apps: List<LauncherActivityInfo>) {
